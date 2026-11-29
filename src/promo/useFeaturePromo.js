@@ -86,8 +86,7 @@ export function useFeaturePromo({ promos = FEATURE_PROMOS, triggers = {}, action
     }
     stateMap[id] = {
       dialogDismissed: enabled ? readPersistentFlag(dKey) : false,
-      featureUsed: enabled ? readPersistentFlag(uKey) : false,
-      sessionDismissed: false
+      featureUsed: enabled ? readPersistentFlag(uKey) : false
     };
   }
 
@@ -105,7 +104,7 @@ export function useFeaturePromo({ promos = FEATURE_PROMOS, triggers = {}, action
     if (!enabled) return false;
     const st = stateMap[id];
     const shouldTrigger = triggers[id];
-    if (!st || st.dialogDismissed || st.sessionDismissed) return false;
+    if (!st || st.dialogDismissed || st.featureUsed) return false;
     if (typeof shouldTrigger !== "function" || !shouldTrigger(context)) return false;
 
     activePromoId.value = id;
@@ -163,7 +162,6 @@ export function useFeaturePromo({ promos = FEATURE_PROMOS, triggers = {}, action
       if (stateMap[id]) {
         stateMap[id].dialogDismissed = false;
         stateMap[id].featureUsed = false;
-        stateMap[id].sessionDismissed = false;
       }
     }
   }

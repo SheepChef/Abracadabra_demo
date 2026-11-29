@@ -30,7 +30,7 @@ export const FEATURE_PROMOS = {
   dilution: {
     id: "dilution",
     icon: "auto_awesome",
-    title: "试试「密文稀释」",
+    title: "尝试「密文稀释」",
     titleHighlight: "「密文稀释」",
     description:
       "检测到你要加密的内容包含链接。密文稀释会把密文分散嵌入真实古籍与诗词句式中，显著改善密文外观，对方仍用同一密钥即可直接解密，旧版本对此完全兼容。",
