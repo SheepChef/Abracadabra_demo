@@ -12,6 +12,7 @@
  */
 import { inject } from "vue";
 import { HOME_CONTEXT_KEY } from "@/composables/homeContext";
+import FeatureBadge from "@/components/promo/FeatureBadge.vue";
 import {
   dilutionFilterOptions,
   dilutionPoemFilterOptions,
@@ -38,6 +39,7 @@ const {
   ForceNoMark,
   OutputTraditional,
   UseDilution,
+  featurePromo,
   DilutionTargetRatePct,
   DilutionFilterMode,
   DilutionPoemFilterMode,
@@ -129,7 +131,10 @@ const {
             </div>
             <div>
               <div class="setting-row">
-                <span id="lblUseDilution">密文稀释</span>
+                <span style="display: inline-flex; align-items: center; gap: 8px;">
+                  <span id="lblUseDilution">密文稀释</span>
+                  <FeatureBadge v-if="featurePromo?.enabled" :visible="featurePromo.isBadgeVisible('dilution')" label="新功能" />
+                </span>
                 <m3e-switch id="swUseDilution" :checked="UseDilution ? true : undefined" @change="onChangeDilution"
                   icons="both"></m3e-switch>
                 <m3e-rich-tooltip v-if="EnableTooltips" for="lblUseDilution" hide-delay="200">

@@ -11,6 +11,7 @@
  *
  */
 import { inject } from "vue";
+import { M3eSnackbar } from "@m3e/web/snackbar";
 import { HOME_CONTEXT_KEY } from "@/composables/homeContext";
 import { corpusSlots } from "@/composables/useGeekMode";
 import { formatCorpusSlotText, STD_CORPUS_SUMMARY } from "@/utils/cipherHelpers";
@@ -36,8 +37,14 @@ const {
   applyCustomCorpus,
   triggerCorpusPicker,
   onSelectCorpusFiles,
-  getCorpusSlotFiles
+  getCorpusSlotFiles,
+  featurePromo
 } = inject(HOME_CONTEXT_KEY);
+
+function handleResetFeaturePromo() {
+  featurePromo?.resetAll?.();
+  M3eSnackbar.open("已重置功能推介状态");
+}
 </script>
 
 <template>
@@ -74,6 +81,16 @@ const {
         <m3e-switch id="swGeekHighlightPayload" :checked="GeekHighlightPayload ? true : undefined"
           @change="onChangeGeekHighlightPayload" icons="both"></m3e-switch>
       </div>
+      <template v-if="featurePromo?.enabled">
+        <m3e-divider></m3e-divider>
+        <div class="geek-setting-row">
+          <div class="geek-setting-info">
+            <span class="geek-setting-title">功能推介状态</span>
+            <span class="geek-setting-desc">清除新功能徽标与引导弹窗的本地记忆状态</span>
+          </div>
+          <m3e-button variant="tonal" size="small" @click="handleResetFeaturePromo">一键重置</m3e-button>
+        </div>
+      </template>
     </div>
     <div slot="actions" end>
       <m3e-button variant="outlined" @click="disableGeekMode">关闭极客模式</m3e-button>

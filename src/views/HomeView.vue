@@ -16,10 +16,12 @@ import CipherWorkspace from "@/components/CipherWorkspace.vue";
 import SideStatusColumn from "@/components/SideStatusColumn.vue";
 import InfoDialogs from "@/components/InfoDialogs.vue";
 import GeekDialogs from "@/components/GeekDialogs.vue";
+import FeaturePromoHost from "@/promo/FeaturePromoHost.vue";
 import { HOME_CONTEXT_KEY } from "@/composables/homeContext";
 import { useGeekMode } from "@/composables/useGeekMode";
 import { useCipherConfig } from "@/composables/useCipherConfig";
 import { useCipherRunner } from "@/composables/useCipherRunner";
+import { useFeaturePromo, containsLinkKeyword } from "@/promo/useFeaturePromo";
 import { openDialog } from "@/utils/cipherHelpers";
 
 const CoreVersion = __CORE_VERSION__;
@@ -35,6 +37,12 @@ const themeScheme = inject("themeScheme");
 const setThemeColor = inject("setThemeColor");
 const setThemeScheme = inject("setThemeScheme");
 
+// ── UI & PWA State ──────────────────────────────────────────────────
+const isMobile = ref(window.innerWidth <= 768);
+const ConfigCollapsed = ref(isMobile.value); // Default open on desktop, closed on mobile
+const ShowPWAButton = ref(false);
+let deferredPWAPrompt = null;
+
 // ── Composables ─────────────────────────────────────────────────────
 let runner = null;
 const config = useCipherConfig(() => runner);
@@ -46,13 +54,29 @@ const geek = useGeekMode({
   showInsight: config.showInsight,
   updateInsight: config.updateInsight
 });
-runner = useCipherRunner({ config, geek, isAndroidApp });
-
-// ── UI & PWA State ──────────────────────────────────────────────────
-const isMobile = ref(window.innerWidth <= 768);
-const ConfigCollapsed = ref(isMobile.value); // Default open on desktop, closed on mobile
-const ShowPWAButton = ref(false);
-let deferredPWAPrompt = null;
+const featurePromo = useFeaturePromo({
+  triggers: {
+    dilution: ({ inputMode, inputText, useDilution }) =>
+      inputMode === "TEXT" && !useDilution && containsLinkKeyword(inputText)
+  },
+  actions: {
+    dilution: () => {
+      config.UseDilution.value = true;
+      if (isMobile.value && ConfigCollapsed.value) {
+        ConfigCollapsed.value = false;
+      }
+    }
+  }
+});
+runner = useCipherRunner({
+  config,
+  geek,
+  isAndroidApp,
+  onBeforeEncrypt: (ctx) => featurePromo.intercept("dilution", ctx),
+  onAfterEncrypt: ({ useDilution }) => {
+    if (useDilution) featurePromo.markUsed("dilution");
+  }
+});
 
 function showPWANotSupportedDialog() { openDialog("PWANotSupportedDialog"); }
 function showCompatibilityDialog() { openDialog("CompatibilityDialog"); }
@@ -172,7 +196,8 @@ provide(HOME_CONTEXT_KEY, {
   ShowPWAButton,
   isPWA,
   InstallPWA,
-  showAboutDialog
+  showAboutDialog,
+  featurePromo
 });
 </script>
 
@@ -213,5 +238,6 @@ provide(HOME_CONTEXT_KEY, {
     <!-- Dialogs -->
     <InfoDialogs />
     <GeekDialogs />
+    <FeaturePromoHost v-if="featurePromo.enabled" :promo="featurePromo" />
   </div>
 </template>
