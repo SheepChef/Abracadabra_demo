@@ -30,6 +30,7 @@ const BuildHash = __BUILD_HASH__;
 const isAndroidApp = __IS_ANDROID_APP__;
 const isExtension = __IS_EXTENSION__;
 const isSingleFile = __IS_SINGLEFILE__;
+const isWebBrowser = !isAndroidApp && !isExtension && !isSingleFile;
 
 // ── Theme ───────────────────────────────────────────────────────────
 const themeColor = inject("themeColor");
@@ -55,6 +56,7 @@ const geek = useGeekMode({
   updateInsight: config.updateInsight
 });
 const featurePromo = useFeaturePromo({
+  enabled: isWebBrowser,
   triggers: {
     dilution: ({ inputMode, inputText, useDilution }) =>
       inputMode === "TEXT" && !useDilution && containsLinkKeyword(inputText)

@@ -72,15 +72,21 @@ export function containsLinkKeyword(text, keywords = LINK_KEYWORDS) {
  * 支持多条独立功能推介的状态管理、localStorage + 持久 Cookie 双写、
  * 全局开关关闭自动清理，以及极客模式的一键重置。
  */
-export function useFeaturePromo({ promos = FEATURE_PROMOS, triggers = {}, actions = {} } = {}) {
-  const enabled = isFeaturePromoEnabled();
+export function useFeaturePromo({
+  enabled: platformEnabled = true,
+  promos = FEATURE_PROMOS,
+  triggers = {},
+  actions = {}
+} = {}) {
+  const promoSwitchEnabled = isFeaturePromoEnabled();
+  const enabled = Boolean(platformEnabled) && promoSwitchEnabled;
   const stateMap = reactive({});
   const activePromoId = ref(null);
   let pendingRetry = null;
 
   for (const [id, config] of Object.entries(promos)) {
     const { dialogDismissed: dKey, featureUsed: uKey } = config.storageKeys;
-    if (!enabled) {
+    if (platformEnabled && !promoSwitchEnabled) {
       clearPersistentFlag(dKey);
       clearPersistentFlag(uKey);
     }
