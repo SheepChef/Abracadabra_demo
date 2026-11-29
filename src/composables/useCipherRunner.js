@@ -23,7 +23,7 @@ const waitForRender = () => {
   });
 };
 
-export function useCipherRunner({ config, geek, isAndroidApp }) {
+export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, onAfterEncrypt }) {
   // ── I/O State ───────────────────────────────────────────────────────
   const InputMode = ref("TEXT");
   const OutputMode = ref("TEXT");
@@ -192,20 +192,29 @@ export function useCipherRunner({ config, geek, isAndroidApp }) {
   }
 
   // ── Encrypt Logic ───────────────────────────────────────────────────
-  async function ProcessEncNext() {
+  async function ProcessEncNext(options = {}) {
     if (Loading.value) return;
     if (isProcessing || Loading.value) return;
     ErrorMessage.value = "";
     WarningMessage.value = "";
     InfoMessage.value = "";
 
+    if (InputMode.value === "TEXT" && !InputText.value) { ErrorMessage.value = "请输入你要加密的文本内容。"; return; }
+    if (InputMode.value === "UINT8" && !INFILE.value) { ErrorMessage.value = "请选择需要加密的文件。"; return; }
+
+    if (!options?.skipPromo && onBeforeEncrypt?.({
+      inputMode: InputMode.value,
+      inputText: InputText.value,
+      useDilution: config.UseDilution.value,
+      retry: () => ProcessEncNext({ skipPromo: true })
+    })) {
+      return;
+    }
+
     if (!KeyText.value) {
       KeyText.value = "ABRACADABRA";
     }
     const key = KeyText.value;
-
-    if (InputMode.value === "TEXT" && !InputText.value) { ErrorMessage.value = "请输入你要加密的文本内容。"; return; }
-    if (InputMode.value === "UINT8" && !INFILE.value) { ErrorMessage.value = "请选择需要加密的文件。"; return; }
 
     Loading.value = true;
     isProcessing = true;
@@ -308,6 +317,8 @@ export function useCipherRunner({ config, geek, isAndroidApp }) {
       };
 
       Abra.WenyanInput(inputData, "ENCRYPT", key, configStyle, configAdv);
+
+      onAfterEncrypt?.({ useDilution: config.UseDilution.value });
 
       const raw = Abra.Output();
       if (OutputMode.value === "TEXT") {
