@@ -757,6 +757,86 @@ body {
   white-space: normal;
 }
 
+/* ── Output Statistics ── */
+.output-footer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 13px;
+}
+
+.output-copy-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+  --m3e-button-extra-small-label-text-font-weight: 400;
+  --m3e-button-extra-small-label-text-line-height: 1.15;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Roboto", system-ui, sans-serif;
+}
+
+.segment-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.segment-header-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.segment-stat-badge {
+  --m3e-badge-container-color: var(--md-sys-color-surface-container-highest);
+  --m3e-badge-color: var(--md-sys-color-on-surface-variant);
+  --m3e-badge-shape: 9999px;
+  --m3e-badge-large-size: 20px;
+  --m3e-badge-large-font-size: 11px;
+  --m3e-badge-large-font-weight: 500;
+  --m3e-badge-large-line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.segment-hmac-shield {
+  font-size: 18px;
+  color: var(--md-sys-color-primary);
+  flex-shrink: 0;
+}
+
+.output-file-stats {
+  margin-top: 10px;
+}
+
+.output-stat-chips {
+  --m3e-chip-set-spacing: 6px;
+  min-width: 0;
+}
+
+.output-stat-chip {
+  --m3e-chip-container-height: 32px;
+  --m3e-chip-label-text-font-size: 0.8125rem;
+  --m3e-chip-icon-size: 17px;
+  --m3e-chip-spacing: 5px;
+  --m3e-chip-with-icon-padding-start: 8px;
+  --m3e-chip-padding-end: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.output-stat-chip--hmac {
+  --m3e-elevated-chip-container-color: var(--md-sys-color-secondary-container);
+  --m3e-chip-label-text-color: var(--md-sys-color-on-secondary-container);
+  --m3e-chip-icon-color: var(--md-sys-color-on-secondary-container);
+  --m3e-elevated-chip-elevation: 0;
+  --m3e-elevated-chip-hover-elevation: 0;
+}
+
 /* ── Hint/Error/Warning Cards ── */
 .info-card {
   display: flex;
@@ -874,8 +954,11 @@ body {
 /* ── Loading Overlay ── */
 .output-area-relative {
   position: relative;
-  border-radius: 12px;
-  overflow: hidden;
+}
+
+.output-area-relative m3e-skeleton {
+  display: block;
+  position: relative;
 }
 
 .loading-overlay {
@@ -884,6 +967,7 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
+  border-radius: 12px;
   background: rgba(var(--md-sys-color-surface-rgb), 0.7);
   z-index: 10;
   display: flex;

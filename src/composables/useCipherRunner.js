@@ -13,7 +13,21 @@ import { ref, computed, watch, nextTick } from "vue";
 import { Abracadabra } from "abracadabra-cn";
 import { M3eSnackbar } from "@m3e/web/snackbar";
 import { getStdDilutionCorpus, hasCachedStdDilutionCorpus } from "@/composables/useGeekMode";
-import { fileToUint8Array, normalizeToUint8Array, isWeakPasswordWarningIgnored, openDialog } from "@/utils/cipherHelpers";
+import {
+  fileToUint8Array,
+  normalizeToUint8Array,
+  isWeakPasswordWarningIgnored,
+  openDialog,
+  formatCompactCharCount,
+  formatByteSize,
+  formatPayloadRatio,
+  formatExpansionRatio,
+  getDataByteLength
+} from "@/utils/cipherHelpers";
+
+const SEGMENT_STAT_RENDER_LIMIT = 100;
+const DEFAULT_KEY_WARNING = "正在使用默认密钥，这严重损害了加密安全性。";
+const HEAVY_COMPUTE_INFO = "您正在执行密集计算。此过程可能需要一些时间并伴随页面卡顿或无响应，这是正常的计算过程，请耐心等待。";
 
 const waitForRender = () => {
   return new Promise((resolve) => {
@@ -33,6 +47,12 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
   const OutputText = ref("");
   const OutputSegments = ref([]);
   const IsMultiSegment = ref(false);
+  const OutputStats = ref(null);
+  const SegmentStats = ref([]);
+  const LastOutputMode = ref(null); // "TEXT" | "UINT8" | null
+  const shouldRenderSegmentStats = computed(
+    () => OutputSegments.value.length <= SEGMENT_STAT_RENDER_LIMIT
+  );
   const ErrorMessage = ref("");
   const WarningMessage = ref("");
   const InfoMessage = ref("");
@@ -58,6 +78,78 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
   );
 
   let isProcessing = false;
+
+  function buildEncryptStats(detailed, outputMode) {
+    const ps = detailed?.PayloadStatistics;
+    if (!ps) return null;
+    const isBytes = outputMode === "UINT8";
+    const sizeLabel = isBytes
+      ? formatByteSize(ps.OutputByteLength)
+      : formatCompactCharCount(ps.OutputCharacterCount);
+    const sizeTitle = isBytes
+      ? `输出大小：${ps.OutputByteLength.toLocaleString()} 字节`
+      : `总字符数：${ps.OutputCharacterCount.toLocaleString()} 字（含标点）`;
+    const payloadRatioLabel = formatPayloadRatio(ps.PayloadRatio);
+    const payloadRatioTitle = ps.PayloadRatio != null
+      ? `载荷率：${(ps.PayloadRatio * 100).toFixed(2)}%（载荷 ${ps.PayloadCharacterCount.toLocaleString()} / 总字符 ${ps.OutputCharacterCount.toLocaleString()}）`
+      : "";
+    const expansionRatioLabel = formatExpansionRatio(ps.ExpansionRatio);
+    const expansionRatioTitle = ps.ExpansionRatio != null
+      ? `膨胀倍数：${ps.ExpansionRatio.toFixed(2)}×（密文 ${formatByteSize(ps.OutputByteLength)} / 明文 ${formatByteSize(ps.InputByteLength)}）`
+      : "";
+    return {
+      operation: "ENCRYPT",
+      sizeKind: isBytes ? "BYTES" : "CHARS",
+      sizeLabel,
+      sizeTitle,
+      payloadRatioLabel,
+      payloadRatioTitle,
+      expansionRatioLabel,
+      expansionRatioTitle,
+      hmacVerified: false
+    };
+  }
+
+  function buildDecryptStats(items) {
+    const totalBytes = items.reduce(
+      (sum, item) => sum + (item.Metadata?.ByteLength ?? getDataByteLength(item.Data)),
+      0
+    );
+    const hmacVerified = items.length > 0 && items.every((item) => item.Metadata?.HMACStatus === "VERIFIED");
+    return {
+      operation: "DECRYPT",
+      sizeKind: "BYTES",
+      sizeLabel: formatByteSize(totalBytes),
+      sizeTitle: `明文大小：${totalBytes.toLocaleString()} 字节`,
+      payloadRatioLabel: null,
+      payloadRatioTitle: "",
+      expansionRatioLabel: null,
+      expansionRatioTitle: "",
+      hmacVerified
+    };
+  }
+
+  function buildEncryptSegmentStats(items) {
+    return items.map((item) => {
+      const charCount = item.PayloadStatistics?.OutputCharacterCount ?? 0;
+      return {
+        compactLabel: formatCompactCharCount(charCount),
+        title: `本段字数：${charCount.toLocaleString()} 字`,
+        hmacVerified: false
+      };
+    });
+  }
+
+  function buildDecryptSegmentStats(items) {
+    return items.map((item) => {
+      const byteLength = item.Metadata?.ByteLength ?? getDataByteLength(item.Data);
+      return {
+        compactLabel: formatByteSize(byteLength),
+        title: `本段明文：${byteLength.toLocaleString()} 字节`,
+        hmacVerified: item.Metadata?.HMACStatus === "VERIFIED"
+      };
+    });
+  }
 
   function syncOutputHighlightScroll() {
     const ta = outputTextareaRef.value;
@@ -196,8 +288,23 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
     if (Loading.value) return;
     if (isProcessing || Loading.value) return;
     ErrorMessage.value = "";
-    WarningMessage.value = "";
-    InfoMessage.value = "";
+    const hasInput = (InputMode.value === "TEXT" && Boolean(InputText.value)) || (InputMode.value === "UINT8" && Boolean(INFILE.value));
+    const dataSize = InputMode.value === "UINT8" ? (INFILE.value ? INFILE.value.size : 0) : (InputText.value ? new TextEncoder().encode(InputText.value).length : 0);
+    const willShowHeavyInfo = hasInput && (
+      (dataSize > 10 * 1024) ||
+      (dataSize > 3 * 1024 && config.UseFlexible.value && config.UsePBKDF2.value && config.AdvancedEnc.value) ||
+      (config.UseDilution.value && (dataSize > 1 * 1024 || (dataSize > 0.05 * 1024 && config.DilutionTargetRatePct.value <= 10)))
+    );
+    const keepDefaultKeyWarning =
+      (KeyText.value === "" || KeyText.value === "ABRACADABRA") &&
+      WarningMessage.value === DEFAULT_KEY_WARNING &&
+      hasInput;
+    if (!keepDefaultKeyWarning) {
+      WarningMessage.value = "";
+    }
+    if (!(willShowHeavyInfo && InfoMessage.value === HEAVY_COMPUTE_INFO)) {
+      InfoMessage.value = "";
+    }
 
     if (InputMode.value === "TEXT" && !InputText.value) { ErrorMessage.value = "请输入你要加密的文本内容。"; return; }
     if (InputMode.value === "UINT8" && !INFILE.value) { ErrorMessage.value = "请选择需要加密的文件。"; return; }
@@ -208,6 +315,8 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
       useDilution: config.UseDilution.value,
       retry: () => ProcessEncNext({ skipPromo: true })
     })) {
+      if (keepDefaultKeyWarning) WarningMessage.value = "";
+      if (willShowHeavyInfo && InfoMessage.value === HEAVY_COMPUTE_INFO) InfoMessage.value = "";
       return;
     }
 
@@ -219,7 +328,6 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
     Loading.value = true;
     isProcessing = true;
     config.updateInsight("ENC");
-    const dataSize = InputMode.value === "UINT8" ? (INFILE.value ? INFILE.value.size : 0) : (InputText.value ? new TextEncoder().encode(InputText.value).length : 0);
     let isHeavyEnc = false;
     if (config.UseFlexible.value && config.AdvancedEnc.value && config.UsePBKDF2.value) {
       isHeavyEnc = dataSize > 5 * 1024;
@@ -243,6 +351,9 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
     OutputText.value = "";
     IsMultiSegment.value = false;
     OutputSegments.value = [];
+    OutputStats.value = null;
+    SegmentStats.value = [];
+    LastOutputMode.value = null;
     LastActionMode.value = null;
     LastFileOutput.value = null;
     LastFileName.value = "";
@@ -250,11 +361,9 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
       const Abra = new Abracadabra(InputMode.value, OutputMode.value);
       const inputData = InputMode.value === "TEXT" ? InputText.value : await fileToUint8Array(INFILE.value);
 
-      if ((dataSize > 10 * 1024) ||
-        (dataSize > 3 * 1024 && config.UseFlexible.value && config.UsePBKDF2.value && config.AdvancedEnc.value) ||
-        (config.UseDilution.value && (dataSize > 1 * 1024 || (dataSize > 0.05 * 1024 && config.DilutionTargetRatePct.value <= 10)))) {
+      if (willShowHeavyInfo) {
         Loading.value = true;
-        InfoMessage.value = "您正在执行密集计算。此过程可能需要一些时间并伴随页面卡顿或无响应，这是正常的计算过程，请耐心等待。";
+        InfoMessage.value = HEAVY_COMPUTE_INFO;
         await new Promise((r) => setTimeout(r, 300));
         await waitForRender();
         await waitForRender();
@@ -263,9 +372,9 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
       if (key === "ABRACADABRA") {
         if (config.AdvancedEnc.value && !isWeakPasswordWarningIgnored()) {
           openDialog("WeakPasswordDialog");
-          WarningMessage.value = "正在使用默认密钥，这严重损害了加密安全性。";
+          WarningMessage.value = DEFAULT_KEY_WARNING;
         } else {
-          WarningMessage.value = "正在使用默认密钥，这严重损害了加密安全性。";
+          WarningMessage.value = DEFAULT_KEY_WARNING;
         }
       }
 
@@ -320,19 +429,25 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
 
       onAfterEncrypt?.({ useDilution: config.UseDilution.value });
 
-      const raw = Abra.Output();
+      const detailed = Abra.Output({ Detailed: true });
+      const isFlexibleOutput = Boolean(config.UseFlexible.value) || detailed.Items.length > 1;
       if (OutputMode.value === "TEXT") {
-        if (Array.isArray(raw)) {
+        if (isFlexibleOutput) {
+          const segments = detailed.Items.map((item) => String(item.Data ?? ""));
           IsMultiSegment.value = true;
-          OutputSegments.value = raw;
-          OutputText.value = raw.join("\n\n");
+          OutputSegments.value = segments;
+          OutputText.value = segments.join("\n\n");
+          SegmentStats.value = buildEncryptSegmentStats(detailed.Items);
         } else {
           IsMultiSegment.value = false;
           OutputSegments.value = [];
-          OutputText.value = raw;
+          OutputText.value = String(detailed.Items[0]?.Data ?? "");
+          SegmentStats.value = [];
         }
-        LastActionMode.value = "ENC";
       } else {
+        const raw = isFlexibleOutput
+          ? detailed.Items.map((item) => item.Data)
+          : (detailed.Items[0]?.Data ?? new Uint8Array(0));
         const ts = new Date().toISOString().replace(/T/, "_").replace(/[:.]/g, "-").slice(0, 19);
         const fn = FILENAME.value ? `enc_${ts}_${FILENAME.value}.txt` : `Abracadabra_Enc_${ts}.txt`;
         LastFileOutput.value = raw;
@@ -340,6 +455,9 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
         downloadFile(fn, "application/octet-stream", raw);
         OutputText.value = "文件加密处理已完成，正在自动下载。您也可以点击下方按钮重新下载。";
       }
+      LastActionMode.value = "ENC";
+      LastOutputMode.value = OutputMode.value;
+      OutputStats.value = buildEncryptStats(detailed, OutputMode.value);
     } catch (err) {
       const errStr = err.toString();
       if (errStr.indexOf("Unacceptable Payload Distribution Argument. \n    Minimal length should be higher than") != -1) {
@@ -365,7 +483,12 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
     if (isProcessing || Loading.value) return;
     ErrorMessage.value = "";
     WarningMessage.value = "";
-    InfoMessage.value = "";
+    const hasInput = (InputMode.value === "TEXT" && Boolean(InputText.value)) || (InputMode.value === "UINT8" && Boolean(INFILE.value));
+    const dataSize = InputMode.value === "UINT8" ? (INFILE.value ? INFILE.value.size : 0) : (InputText.value ? new TextEncoder().encode(InputText.value).length : 0);
+    const willShowHeavyInfo = hasInput && dataSize > 3 * 1024 && !(InputMode.value === "TEXT" && InputText.value.startsWith("呋"));
+    if (!(willShowHeavyInfo && InfoMessage.value === HEAVY_COMPUTE_INFO)) {
+      InfoMessage.value = "";
+    }
 
     if (!KeyText.value) {
       KeyText.value = "ABRACADABRA";
@@ -378,7 +501,6 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
     Loading.value = true;
     isProcessing = true;
     config.updateInsight("DEC");
-    const dataSize = InputMode.value === "UINT8" ? (INFILE.value ? INFILE.value.size : 0) : (InputText.value ? new TextEncoder().encode(InputText.value).length : 0);
     const isHeavyDec = dataSize > 10 * 1024;
 
     if (isHeavyDec) {
@@ -390,6 +512,9 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
     OutputText.value = "";
     IsMultiSegment.value = false;
     OutputSegments.value = [];
+    OutputStats.value = null;
+    SegmentStats.value = [];
+    LastOutputMode.value = null;
     LastActionMode.value = null;
     LastFileOutput.value = null;
     LastFileName.value = "";
@@ -399,8 +524,21 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
       if (InputMode.value === "TEXT" && InputText.value.startsWith("呋")) {
         try {
           Abra.BearDecode(InputText.value);
-          OutputText.value = Abra.Output();
+          const detailed = Abra.Output({ Detailed: true });
+          const bearData = detailed.Items[0]?.Data ?? "";
+          if (OutputMode.value === "TEXT") {
+            OutputText.value = String(bearData);
+          } else {
+            const ts = new Date().toISOString().replace(/T/, "_").replace(/[:.]/g, "-").slice(0, 19);
+            const fn = `dec_${ts}_BearDecode.bin`;
+            LastFileOutput.value = bearData;
+            LastFileName.value = fn;
+            downloadFile(fn, "application/octet-stream", bearData);
+            OutputText.value = "文件解密处理已完成，正在自动下载。您也可以点击下方按钮重新下载。";
+          }
           LastActionMode.value = "DEC";
+          LastOutputMode.value = OutputMode.value;
+          OutputStats.value = buildDecryptStats(detailed.Items);
           WarningMessage.value = "识别并解密了「与熊论道」密文，此加密方法无法保护信息安全，不应继续使用。";
           return;
         } catch { /* ignore */ }
@@ -410,7 +548,7 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
 
       if (dataSize > 3 * 1024) {
         Loading.value = true;
-        InfoMessage.value = "您正在执行密集计算。此过程可能需要一些时间并伴随页面卡顿或无响应，这是正常的计算过程，请耐心等待。";
+        InfoMessage.value = HEAVY_COMPUTE_INFO;
         await new Promise((r) => setTimeout(r, 500));
         await waitForRender();
         await waitForRender();
@@ -436,75 +574,83 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
       }
 
       if (decryptSuccess) {
-        const raw = Abra.Output();
-        if (raw.ErrorObj) {
-          ErrorMessage.value = "至少一段密文的解密出现错误：" + raw.ErrorObj.toString();
+        const detailed = Abra.Output({ Detailed: true });
+        const failedIssues = detailed.Items.flatMap((item) => item.Issues || []);
+        if (failedIssues.length > 0) {
+          const failedNums = [...new Set(failedIssues.map((issue) => issue.SerialNumber))].join(", ");
+          ErrorMessage.value = `至少一段密文的解密出现错误（失败分段序号：${failedNums}）。`;
         }
+        const isFlexibleDec =
+          detailed.Items.length > 1 ||
+          detailed.Items.some((item) => item.Metadata?.FlexibleTransfer != null);
+
         if (OutputMode.value === "TEXT") {
           const isBinStr = (str) => typeof str === "string" && (str.includes("\uFFFD") || /[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(str));
           let hasBinary = false;
-          let processedRaw = raw;
-
-          let u8 = null;
-          if (raw instanceof Uint8Array || raw instanceof ArrayBuffer || (Array.isArray(raw) && (typeof raw[0] === "number" || (Array.isArray(raw[0]) && typeof raw[0][0] === "number")))) {
-            u8 = normalizeToUint8Array(raw);
-          }
-
-          if (u8) {
-            try {
-              processedRaw = new TextDecoder("utf-8", { fatal: true }).decode(u8);
-              if (isBinStr(processedRaw)) hasBinary = true;
-            } catch {
+          const processedItems = detailed.Items.map((item) => {
+            const val = item.Data;
+            if (val instanceof Uint8Array || val instanceof ArrayBuffer) {
+              const u8 = normalizeToUint8Array(val);
+              let decoded;
               try {
-                processedRaw = new TextDecoder("gbk", { fatal: true }).decode(u8);
-                if (isBinStr(processedRaw)) hasBinary = true;
+                decoded = new TextDecoder("utf-8", { fatal: true }).decode(u8);
+                if (isBinStr(decoded)) hasBinary = true;
               } catch {
-                processedRaw = new TextDecoder("utf-8").decode(u8);
-                hasBinary = true;
+                try {
+                  decoded = new TextDecoder("gbk", { fatal: true }).decode(u8);
+                  if (isBinStr(decoded)) hasBinary = true;
+                } catch {
+                  decoded = new TextDecoder("utf-8").decode(u8);
+                  hasBinary = true;
+                }
               }
+              return decoded;
             }
-          } else if (Array.isArray(raw) && raw.length > 0 && typeof raw[0] === "string") {
-            processedRaw = raw.map((str) => {
-              if (isBinStr(str)) hasBinary = true;
-              return str;
-            });
-          } else if (typeof raw === "string") {
-            if (isBinStr(raw)) hasBinary = true;
-          }
+            const str = String(val ?? "");
+            if (isBinStr(str)) hasBinary = true;
+            return str;
+          });
 
           if (hasBinary) {
             InfoMessage.value = `检测到非文本数据。您解密出的可能是一个文件，或是您的输入有误。您可以尝试切换为「文件输出」并再次解密。`;
           }
 
-          if (Array.isArray(processedRaw) && processedRaw.length > 0 && typeof processedRaw[0] === "string") {
+          if (isFlexibleDec) {
             IsMultiSegment.value = true;
-            OutputSegments.value = processedRaw;
-            OutputText.value = processedRaw.join("\n\n");
+            OutputSegments.value = processedItems;
+            OutputText.value = processedItems.join("\n\n");
+            SegmentStats.value = buildDecryptSegmentStats(detailed.Items);
           } else {
             IsMultiSegment.value = false;
             OutputSegments.value = [];
-            OutputText.value = Array.isArray(processedRaw) ? processedRaw.join("\n") : String(processedRaw);
+            OutputText.value = processedItems[0] ?? "";
+            SegmentStats.value = [];
           }
-          LastActionMode.value = "DEC";
         } else {
           const ts = new Date().toISOString().replace(/T/, "_").replace(/[:.]/g, "-").slice(0, 19);
           let baseFn = FILENAME.value ? FILENAME.value : "Abracadabra_Result";
           if (baseFn.endsWith(".txt")) baseFn = baseFn.substring(0, baseFn.length - 4);
           const fn = `dec_${ts}_${baseFn}`;
 
-          LastFileOutput.value = raw;
-          if (Array.isArray(raw) && raw.length > 0 && raw[0] instanceof Uint8Array) {
+          if (isFlexibleDec) {
+            const buffers = detailed.Items.map((item) => item.Data);
+            LastFileOutput.value = buffers;
             LastFileName.value = fn;
-            raw.forEach((r, idx) => {
+            buffers.forEach((r, idx) => {
               downloadFile(`${fn}_msg${idx + 1}.bin`, "application/octet-stream", r);
             });
-            OutputText.value = `文件解密处理已完成，共提取出 ${raw.length} 个独立文件，正在自动下载。您也可以点击下方按钮重新下载。`;
+            OutputText.value = `文件解密处理已完成，共提取出 ${buffers.length} 个独立文件，正在自动下载。您也可以点击下方按钮重新下载。`;
           } else {
+            const buf = detailed.Items[0]?.Data ?? new Uint8Array(0);
+            LastFileOutput.value = buf;
             LastFileName.value = fn + ".bin";
-            downloadFile(fn + ".bin", "application/octet-stream", raw);
+            downloadFile(fn + ".bin", "application/octet-stream", buf);
             OutputText.value = "文件解密处理已完成，正在自动下载。您也可以点击下方按钮重新下载。";
           }
         }
+        LastActionMode.value = "DEC";
+        LastOutputMode.value = OutputMode.value;
+        OutputStats.value = buildDecryptStats(detailed.Items);
       }
     } catch (err) {
       ErrorMessage.value = err.toString();
@@ -540,6 +686,10 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
     OutputText,
     OutputSegments,
     IsMultiSegment,
+    OutputStats,
+    SegmentStats,
+    LastOutputMode,
+    shouldRenderSegmentStats,
     ErrorMessage,
     WarningMessage,
     InfoMessage,

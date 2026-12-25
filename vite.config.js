@@ -18,6 +18,9 @@ let configStore;
 let outDir = "";
 
 const projectRoot = fileURLToPath(new URL(".", import.meta.url));
+// 临时指向本地未发布的 abracadabra-cn 构建产物，package.json 保持不变
+const localAbracadabraDir = path.resolve(projectRoot, "../Abracadabra");
+const localAbracadabraEntry = path.resolve(localAbracadabraDir, "dist/abracadabra-cn.js");
 
 const pkg = JSON.parse(fs.readFileSync(path.join(projectRoot, "package.json"), "utf8"));
 const coreVersion = pkg.dependencies["abracadabra-cn"].replace(/[^0-9.]/g, "");
@@ -281,9 +284,18 @@ export default defineConfig({
     ] : [])
   ],
   base: "./",
+  server: {
+    fs: {
+      allow: [projectRoot, localAbracadabraDir]
+    }
+  },
+  optimizeDeps: {
+    exclude: ["abracadabra-cn"]
+  },
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
+      "abracadabra-cn": localAbracadabraEntry,
       vue: "vue/dist/vue.esm-bundler.js"
     }
   }
