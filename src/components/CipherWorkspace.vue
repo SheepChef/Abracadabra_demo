@@ -10,10 +10,11 @@
  * 本作品应随附一份完整的 AIPL-1.2 许可证全文。
  *
  */
-import { inject } from "vue";
+import { inject, computed, ref, watch } from "vue";
 import { HOME_CONTEXT_KEY } from "@/composables/homeContext";
 import PayloadHighlightText from "@/components/PayloadHighlightText.vue";
-import { getRandomnessLabel, getDilutionRandomnessLabel } from "@/utils/cipherHelpers";
+import OutputStatsBar from "@/components/OutputStatsBar.vue";
+import { getRandomnessLabel, getDilutionRandomnessLabel, formatCompactCount } from "@/utils/cipherHelpers";
 
 const {
   themeScheme,
@@ -39,6 +40,10 @@ const {
   OutputText,
   OutputSegments,
   IsMultiSegment,
+  OutputStats,
+  SegmentStats,
+  LastOutputMode,
+  shouldRenderSegmentStats,
   ErrorMessage,
   WarningMessage,
   InfoMessage,
@@ -65,6 +70,36 @@ const {
   copySegment,
   clearInputText
 } = inject(HOME_CONTEXT_KEY);
+
+const activeTextStats = computed(() => (!Loading.value && LastOutputMode.value === "TEXT" ? OutputStats.value : null));
+const activeFileStats = computed(() => (!Loading.value && LastOutputMode.value === "UINT8" && LastFileOutput.value ? OutputStats.value : null));
+
+const displayedError = ref("");
+const displayedWarning = ref("");
+const displayedInfo = ref("");
+
+watch(ErrorMessage, (val) => { if (val) displayedError.value = val; }, { immediate: true });
+watch(WarningMessage, (val) => { if (val) displayedWarning.value = val; }, { immediate: true });
+watch(InfoMessage, (val) => { if (val) displayedInfo.value = val; }, { immediate: true });
+
+function applySkeletonStablePatch(el) {
+  if (el.shadowRoot && !el.shadowRoot.querySelector("[data-skeleton-stable]")) {
+    const style = document.createElement("style");
+    style.setAttribute("data-skeleton-stable", "true");
+    style.textContent = ".shape { inset: 0 !important; width: auto !important; height: auto !important; }";
+    el.shadowRoot.appendChild(style);
+  }
+}
+
+const vSkeletonStable = {
+  mounted(el) {
+    if (el.shadowRoot) {
+      applySkeletonStablePatch(el);
+    } else {
+      customElements.whenDefined("m3e-skeleton").then(() => applySkeletonStablePatch(el));
+    }
+  }
+};
 </script>
 
 <template>
@@ -167,28 +202,28 @@ const {
 
         <!-- Messages (Error/Warning Cards) -->
         <div class="collapsible-wrapper" :class="ErrorMessage ? 'is-open' : 'is-closed'">
-          <div class="collapsible-inner">
+          <div class="collapsible-inner" :inert="!ErrorMessage ? true : undefined">
             <div class="info-card error" style="margin-bottom:16px;">
               <m3e-icon name="error"></m3e-icon>
-              <div class="info-text">{{ ErrorMessage }}</div>
+              <div class="info-text">{{ ErrorMessage || displayedError }}</div>
             </div>
           </div>
         </div>
 
         <div class="collapsible-wrapper" :class="WarningMessage ? 'is-open' : 'is-closed'">
-          <div class="collapsible-inner">
+          <div class="collapsible-inner" :inert="!WarningMessage ? true : undefined">
             <div class="info-card warning" style="margin-bottom:16px;">
               <m3e-icon name="warning"></m3e-icon>
-              <div class="info-text">{{ WarningMessage }}</div>
+              <div class="info-text">{{ WarningMessage || displayedWarning }}</div>
             </div>
           </div>
         </div>
 
         <div class="collapsible-wrapper" :class="InfoMessage ? 'is-open' : 'is-closed'">
-          <div class="collapsible-inner">
+          <div class="collapsible-inner" :inert="!InfoMessage ? true : undefined">
             <div class="info-card insight" style="margin-bottom:16px;">
               <m3e-icon name="info"></m3e-icon>
-              <div class="info-text">{{ InfoMessage }}</div>
+              <div class="info-text">{{ InfoMessage || displayedInfo }}</div>
             </div>
           </div>
         </div>
@@ -215,24 +250,42 @@ const {
           </transition>
 
           <!-- Output Text / Flexible Segments -->
-          <div v-if="OutputMode === 'TEXT'" style="margin-top:12px; margin-bottom:0px;">
+          <div v-if="OutputMode === 'TEXT'" style="padding-top:12px; margin-bottom:0px;">
             <template v-if="IsMultiSegment">
               <!-- Multi-Segment UI -->
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                <m3e-chip variant="elevated">
-                  <m3e-icon slot="icon" name="file_copy"></m3e-icon>分段总数: {{ OutputSegments.length }}
-                </m3e-chip>
-                <m3e-button variant="text" @click="copyall">
+              <div class="segment-toolbar">
+                <OutputStatsBar :stats="activeTextStats">
+                  <template #leading>
+                    <m3e-chip variant="elevated" class="output-stat-chip">
+                      <m3e-icon slot="icon" name="file_copy"></m3e-icon>分段总数: {{ formatCompactCount(OutputSegments.length) }}
+                    </m3e-chip>
+                  </template>
+                </OutputStatsBar>
+                <m3e-button variant="tonal" size="extra-small" @click="copyall" class="output-copy-btn">
                   <m3e-icon slot="icon" name="content_copy"></m3e-icon>复制全部
                 </m3e-button>
               </div>
 
               <div class="segment-list">
-                <m3e-skeleton animation="pulse" shape="rounded" :loaded="!Loading ? true : undefined"
+                <m3e-skeleton v-skeleton-stable animation="pulse" shape="rounded" :loaded="!Loading ? true : undefined"
                   v-for="(segment, idx) in OutputSegments" :key="idx">
                   <div class="segment-card">
                     <div class="segment-header">
-                      <span>分段 {{ idx + 1 }}</span>
+                      <div class="segment-header-title">
+                        <span>分段 {{ idx + 1 }}</span>
+                        <m3e-badge
+                          v-if="shouldRenderSegmentStats && SegmentStats[idx]?.compactLabel"
+                          size="large"
+                          class="segment-stat-badge"
+                          :title="SegmentStats[idx].title"
+                        >{{ SegmentStats[idx].compactLabel }}</m3e-badge>
+                        <m3e-icon
+                          v-if="shouldRenderSegmentStats && OutputSegments.length > 1 && SegmentStats[idx]?.hmacVerified"
+                          name="verified_user"
+                          class="segment-hmac-shield"
+                          title="HMAC 校验通过"
+                        ></m3e-icon>
+                      </div>
                       <m3e-chip variant="suggestion" @click="copySegment(segment, idx + 1)"
                         style="cursor: pointer;">
                         <m3e-icon slot="icon" name="content_copy"></m3e-icon>复制本段
@@ -248,26 +301,28 @@ const {
             </template>
             <template v-else>
               <!-- Standard Single Text Output -->
-              <m3e-skeleton animation="pulse" shape="rounded" :loaded="!Loading ? true : undefined"
-                style="position: relative;">
-                <m3e-form-field variant="outlined" style="width:100%;" class="multiline-input">
-                  <label slot="label">符文</label>
-                  <div v-if="shouldHighlightPayload" ref="outputMirrorRef" class="output-highlight-mirror"
-                    aria-hidden="true">
-                    <PayloadHighlightText :text="OutputText" mirror-trailing-newline />
-                  </div>
-                  <textarea ref="outputTextareaRef" placeholder="回路末端的符文" type="text" :value="OutputText"
-                    :class="{ 'payload-hl-textarea': shouldHighlightPayload }" @scroll="syncOutputHighlightScroll"
-                    readonly rows="6"></textarea>
-                </m3e-form-field>
+              <div style="position: relative;">
+                <m3e-skeleton v-skeleton-stable animation="pulse" shape="rounded" :loaded="!Loading ? true : undefined">
+                  <m3e-form-field hide-subscript="always" variant="outlined" style="width:100%;" class="multiline-input">
+                    <label slot="label">符文</label>
+                    <div v-if="shouldHighlightPayload" ref="outputMirrorRef" class="output-highlight-mirror"
+                      aria-hidden="true">
+                      <PayloadHighlightText :text="OutputText" mirror-trailing-newline />
+                    </div>
+                    <textarea ref="outputTextareaRef" placeholder="回路末端的符文" type="text" :value="OutputText"
+                      :class="{ 'payload-hl-textarea': shouldHighlightPayload }" @scroll="syncOutputHighlightScroll"
+                      readonly rows="6"></textarea>
+                  </m3e-form-field>
+                </m3e-skeleton>
 
                 <m3e-icon-button v-if="isExtension" variant="tonal" @click="copyall"
-                  style="position: absolute; bottom: 32px; right: 12px; z-index: 10; opacity: 0.85;">
+                  style="position: absolute; bottom: 12px; right: 12px; z-index: 10; opacity: 0.85;">
                   <m3e-icon name="content_copy"></m3e-icon>
                 </m3e-icon-button>
-              </m3e-skeleton>
-              <div v-if="!isExtension" style="display: flex; justify-content: flex-end;">
-                <m3e-button variant="text" @click="copyall">
+              </div>
+              <div v-if="!isExtension || activeTextStats" class="output-footer-bar">
+                <OutputStatsBar v-if="activeTextStats" :stats="activeTextStats" />
+                <m3e-button v-if="!isExtension" variant="tonal" size="extra-small" @click="copyall" class="output-copy-btn">
                   <m3e-icon slot="icon" name="content_copy"></m3e-icon>复制全部
                 </m3e-button>
               </div>
@@ -275,7 +330,7 @@ const {
           </div>
 
           <!-- Output File -->
-          <m3e-skeleton :loaded="!Loading ? true : undefined">
+          <m3e-skeleton v-skeleton-stable :loaded="!Loading ? true : undefined">
             <div v-if="OutputMode === 'UINT8'" class="info-card insight" style="display:flex; align-items:center;">
               <m3e-icon name="download"></m3e-icon>
               <div class="info-text" style="flex:1;">在文件模式下，生成的结果将自动触发下载。</div>
@@ -284,6 +339,9 @@ const {
               </m3e-button>
             </div>
           </m3e-skeleton>
+          <div v-if="OutputMode === 'UINT8' && activeFileStats" class="output-file-stats">
+            <OutputStatsBar :stats="activeFileStats" />
+          </div>
         </div>
       </div>
     </m3e-card>

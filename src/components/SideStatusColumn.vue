@@ -56,7 +56,7 @@ function changeColor(hex) {
         </div>
 
         <div class="color-picker-container"
-          style="flex-direction: column; align-items: center; gap: 12px; margin-bottom: 16px;">
+          style="flex-direction: column; align-items: center; gap: 12px; margin-bottom: 0;">
           <div style="display: flex; gap: 12px;">
             <button v-for="color in colorPaletteRow1" :key="color.hex" class="color-swatch"
               :class="{ active: themeColor === color.hex }" :style="{ '--swatch-color': color.hex }"
@@ -73,7 +73,7 @@ function changeColor(hex) {
           </div>
         </div>
 
-        <div style="display: flex; justify-content: center;">
+        <div v-if="false" style="display: flex; justify-content: center;">
           <m3e-segmented-button hide-selection-indicator style="width: 100%;">
             <m3e-button-segment :checked="themeScheme === 'light' ? true : undefined"
               @click="setThemeScheme('light')">

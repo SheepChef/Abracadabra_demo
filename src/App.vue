@@ -15,16 +15,15 @@ import "@/assets/main.css";
 import ImMainView from "@/components/ImMainView.vue";
 
 const themeColor = ref(localStorage.getItem("abra-theme-color") || "#64B5F6");
-const themeScheme = ref(localStorage.getItem("abra-theme-scheme") || "dark");
+const themeScheme = ref("dark");
 
 const setThemeColor = (color) => {
   themeColor.value = color;
   localStorage.setItem("abra-theme-color", color);
 };
 
-const setThemeScheme = (scheme) => {
-  themeScheme.value = scheme;
-  localStorage.setItem("abra-theme-scheme", scheme);
+const setThemeScheme = () => {
+  themeScheme.value = "dark";
 };
 
 provide("themeColor", themeColor);

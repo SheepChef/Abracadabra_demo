@@ -123,12 +123,6 @@ export function closeDialog(id) {
   }
 }
 
-export function formatCorpusSlotText(files, emptyText) {
-  if (!files || files.length === 0) return emptyText;
-  if (files.length === 1) return files[0].name;
-  return `已选 ${files.length} 个分片`;
-}
-
 export function formatCompactCorpusCount(count) {
   if (count >= 1_000_000) {
     const m = Math.floor(count / 1_000_000);
@@ -141,14 +135,65 @@ export function formatCompactCorpusCount(count) {
   return `${Math.floor(count)}`;
 }
 
-export const STD_CORPUS_SUMMARY = `Std · ${formatCompactCorpusCount(110000)}`;
+function formatCompactUnit(value) {
+  if (value >= 100) return String(Math.round(value));
+  return value.toFixed(1).replace(/\.0$/, "");
+}
 
-export function formatCorpusSummary(corpus) {
-  const total =
-    (corpus?.B?.Metadata?.SentenceCount || 0) +
-    (corpus?.S?.Metadata?.SentenceCount || 0) +
-    (corpus?.C?.Metadata?.SentenceCount || 0);
-  return `${corpus.Tier} · ${formatCompactCorpusCount(total)}`;
+export function formatCompactCount(count) {
+  if (!Number.isFinite(count) || count <= 0) return "0";
+  if (count < 10_000) return String(Math.floor(count));
+  if (count < 999_950) return `${formatCompactUnit(count / 1_000)}K`;
+  if (count < 999_950_000) return `${formatCompactUnit(count / 1_000_000)}M`;
+  return `${formatCompactUnit(count / 1_000_000_000)}G`;
+}
+
+export function formatCompactCharCount(count) {
+  return `${formatCompactCount(count)} 字`;
+}
+
+export function formatByteSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  if (bytes < 1024) return `${Math.floor(bytes)} B`;
+  if (bytes < 1024 ** 2) return `${formatCompactUnit(bytes / 1024)} KB`;
+  if (bytes < 1024 ** 3) return `${formatCompactUnit(bytes / 1024 ** 2)} MB`;
+  return `${formatCompactUnit(bytes / 1024 ** 3)} GB`;
+}
+
+export function formatPayloadRatio(ratio) {
+  if (ratio == null || !Number.isFinite(ratio)) return null;
+  const pct = ratio * 100;
+  if (pct > 0 && pct < 0.1) return "<0.1%";
+  if (pct >= 100) return "100%";
+  return `${pct.toFixed(1).replace(/\.0$/, "")}%`;
+}
+
+export function formatExpansionRatio(ratio) {
+  if (ratio == null || !Number.isFinite(ratio)) return null;
+  if (ratio < 10) return `${ratio.toFixed(2).replace(/\.?0+$/, "")}×`;
+  if (ratio < 100) return `${ratio.toFixed(1).replace(/\.0$/, "")}×`;
+  if (ratio < 1000) return `${Math.round(ratio)}×`;
+  return `${formatCompactUnit(ratio / 1000)}K×`;
+}
+
+export function getDataByteLength(data) {
+  if (data instanceof Uint8Array) return data.byteLength;
+  if (data instanceof ArrayBuffer) return data.byteLength;
+  if (typeof data === "string") return new TextEncoder().encode(data).byteLength;
+  return 0;
+}
+
+export const STD_CORPUS_SUMMARY = `Std · ${formatCompactCorpusCount(120000)}`;
+
+export function formatCorpusEntrySummary(entry) {
+  if (!entry || entry.id === "std") return STD_CORPUS_SUMMARY;
+  const countStr = formatCompactCorpusCount(entry.sentenceCount || 0);
+  const name = (entry.name || "").trim();
+  const tier = (entry.tier || "").trim();
+  if (!name || name.toLowerCase() === tier.toLowerCase()) {
+    return `${tier} · ${countStr}`;
+  }
+  return `${name} · ${tier} · ${countStr}`;
 }
 
 export function getRandomnessLabel(v) {
