@@ -105,6 +105,28 @@ export default defineConfig({
     assetsInlineLimit: isSingleFile ? (file) => true : 40960,
     rollupOptions: {
       plugins: [
+        ...(buildTarget === "firefox-ext" ? [{
+          name: "firefox-dilution-std",
+          renderChunk(code, chunk) {
+            if (chunk.name !== "abracadabra-cn") return;
+
+            // 按 Zstd 帧头 28 B5 2F FD 的 Base64 前缀定位，不依赖核心库的变量名。
+            const literals = code.match(/(["'])KLUv\/[Q-Za-f][A-Za-z0-9+/]*={0,2}\1/g) || [];
+            if (literals.length !== 1) {
+              this.error("Expected exactly one embedded Zstd corpus in abracadabra-cn, found " + literals.length);
+            }
+            const [corpus] = literals;
+            this.emitFile({
+              type: "asset",
+              fileName: path.posix.join(path.posix.dirname(chunk.fileName), "dilution-std.js"),
+              source: "export default " + corpus + ";\n"
+            });
+            return {
+              code: 'import dilutionStdBase64 from "./dilution-std.js";\n' + code.replace(corpus, "dilutionStdBase64"),
+              map: null
+            };
+          }
+        }] : []),
         terser({
           format: {
             // 取消代码注释
