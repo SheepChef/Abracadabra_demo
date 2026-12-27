@@ -123,12 +123,6 @@ export function closeDialog(id) {
   }
 }
 
-export function formatCorpusSlotText(files, emptyText) {
-  if (!files || files.length === 0) return emptyText;
-  if (files.length === 1) return files[0].name;
-  return `已选 ${files.length} 个分片`;
-}
-
 export function formatCompactCorpusCount(count) {
   if (count >= 1_000_000) {
     const m = Math.floor(count / 1_000_000);
@@ -189,14 +183,17 @@ export function getDataByteLength(data) {
   return 0;
 }
 
-export const STD_CORPUS_SUMMARY = `Std · ${formatCompactCorpusCount(110000)}`;
+export const STD_CORPUS_SUMMARY = `Std · ${formatCompactCorpusCount(120000)}`;
 
-export function formatCorpusSummary(corpus) {
-  const total =
-    (corpus?.B?.Metadata?.SentenceCount || 0) +
-    (corpus?.S?.Metadata?.SentenceCount || 0) +
-    (corpus?.C?.Metadata?.SentenceCount || 0);
-  return `${corpus.Tier} · ${formatCompactCorpusCount(total)}`;
+export function formatCorpusEntrySummary(entry) {
+  if (!entry || entry.id === "std") return STD_CORPUS_SUMMARY;
+  const countStr = formatCompactCorpusCount(entry.sentenceCount || 0);
+  const name = (entry.name || "").trim();
+  const tier = (entry.tier || "").trim();
+  if (!name || name.toLowerCase() === tier.toLowerCase()) {
+    return `${tier} · ${countStr}`;
+  }
+  return `${name} · ${tier} · ${countStr}`;
 }
 
 export function getRandomnessLabel(v) {

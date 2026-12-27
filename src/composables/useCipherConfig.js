@@ -17,7 +17,7 @@ export const dilutionFilterOptions = [
   { value: "ALL", label: "全部" },
   { value: "ESSAY", label: "古文" },
   { value: "POEM", label: "古诗" },
-  { value: "LYRIC", label: "宋词" }
+  { value: "LYRIC", label: "词作" }
 ];
 
 export const dilutionPoemFilterOptions = [
@@ -57,7 +57,7 @@ export function useCipherConfig(getIoContext) {
   const DilutionPoemFilterMode = ref("SEVEN");
   const DilutionPoemAutoLineBreak = ref(false);
   const DilutionSampleMode = ref("SMART");
-  const DilutionStyleRandomIndex = ref(50); // 0 - 100
+  const DilutionStyleRandomIndex = ref(90); // 0 - 100
   const DilutionPayloadDistribution = ref("UNIFORM");
 
   // ── Advanced Security & Flexible Transfer ───────────────────────────
@@ -216,7 +216,7 @@ export function useCipherConfig(getIoContext) {
         });
         pool.push({
           weight: DilutionTargetRatePct.value > 10 ? 16 : 8,
-          text: "设定较高目标载荷率时，更推荐将文体切换为「古诗」或「宋词」，紧凑的格律句式能更好贴合高载荷占比需求。"
+          text: "设定较高目标载荷率时，更推荐将文体切换为「古诗」或「词作」，紧凑的格律句式能更好贴合高载荷占比需求。"
         });
         pool.push({
           weight: 9,

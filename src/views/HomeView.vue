@@ -16,9 +16,11 @@ import CipherWorkspace from "@/components/CipherWorkspace.vue";
 import SideStatusColumn from "@/components/SideStatusColumn.vue";
 import InfoDialogs from "@/components/InfoDialogs.vue";
 import GeekDialogs from "@/components/GeekDialogs.vue";
+import CorpusLibraryDialog from "@/components/CorpusLibraryDialog.vue";
 import FeaturePromoHost from "@/promo/FeaturePromoHost.vue";
 import { HOME_CONTEXT_KEY } from "@/composables/homeContext";
 import { useGeekMode } from "@/composables/useGeekMode";
+import { useCorpusLibrary } from "@/composables/useCorpusLibrary";
 import { useCipherConfig } from "@/composables/useCipherConfig";
 import { useCipherRunner } from "@/composables/useCipherRunner";
 import { useFeaturePromo, containsLinkKeyword } from "@/promo/useFeaturePromo";
@@ -70,9 +72,11 @@ const featurePromo = useFeaturePromo({
     }
   }
 });
+const corpusLibrary = useCorpusLibrary();
 runner = useCipherRunner({
   config,
   geek,
+  corpusLibrary,
   isAndroidApp,
   onBeforeEncrypt: (ctx) => featurePromo.intercept("dilution", ctx),
   onAfterEncrypt: ({ useDilution }) => {
@@ -183,6 +187,7 @@ onUnmounted(() => {
 provide(HOME_CONTEXT_KEY, {
   ...config,
   ...geek,
+  ...corpusLibrary,
   ...runner,
   CoreVersion,
   BuildDate,
@@ -240,6 +245,7 @@ provide(HOME_CONTEXT_KEY, {
     <!-- Dialogs -->
     <InfoDialogs />
     <GeekDialogs />
+    <CorpusLibraryDialog />
     <FeaturePromoHost v-if="featurePromo.enabled" :promo="featurePromo" />
   </div>
 </template>

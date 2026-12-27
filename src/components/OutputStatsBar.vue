@@ -44,7 +44,7 @@ defineProps({
       <m3e-chip
         v-if="stats.operation === 'ENCRYPT' && stats.expansionRatioLabel"
         variant="outlined"
-        class="output-stat-chip"
+        class="output-stat-chip output-stat-chip--expansion"
         :title="stats.expansionRatioTitle"
       >
         <m3e-icon slot="icon" name="open_in_full"></m3e-icon>{{ stats.expansionRatioLabel }}

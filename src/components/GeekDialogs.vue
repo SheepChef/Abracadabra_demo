@@ -13,31 +13,16 @@
 import { inject } from "vue";
 import { M3eSnackbar } from "@m3e/web/snackbar";
 import { HOME_CONTEXT_KEY } from "@/composables/homeContext";
-import { corpusSlots } from "@/composables/useGeekMode";
-import { formatCorpusSlotText, STD_CORPUS_SUMMARY } from "@/utils/cipherHelpers";
 
 const {
   EnableTooltips,
   GeekAdvancedDilution,
   GeekHighlightPayload,
-  CustomCorpus,
-  CustomCorpusSummary,
-  CorpusManifestFile,
-  CorpusBFiles,
-  CorpusSFiles,
-  CorpusCFiles,
-  CorpusDialogError,
   onChangeEnableTooltips,
   onChangeGeekAdvancedDilution,
   onChangeGeekHighlightPayload,
   disableGeekMode,
   closeGeekDialog,
-  resetToStdCorpus,
-  closeCustomCorpusDialog,
-  applyCustomCorpus,
-  triggerCorpusPicker,
-  onSelectCorpusFiles,
-  getCorpusSlotFiles,
   featurePromo
 } = inject(HOME_CONTEXT_KEY);
 
@@ -95,42 +80,6 @@ function handleResetFeaturePromo() {
     <div slot="actions" end>
       <m3e-button variant="outlined" @click="disableGeekMode">关闭极客模式</m3e-button>
       <m3e-button variant="tonal" @click="closeGeekDialog">返回</m3e-button>
-    </div>
-  </m3e-dialog>
-
-  <m3e-dialog id="CustomCorpusDialog">
-    <div slot="header"
-      style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; gap: 12px; margin-bottom: 8px;">
-      <m3e-icon name="library_books" style="font-size: 55px; color: var(--md-sys-color-primary);"></m3e-icon>
-      <span style="font-size: 24px;">自定义语料</span>
-    </div>
-    <div style="display:flex;flex-direction:column;gap:12px;">
-      <div style="font-size:0.85rem;color:var(--md-sys-color-on-surface-variant);line-height:1.5;">
-        当前：{{ CustomCorpusSummary || STD_CORPUS_SUMMARY }}
-      </div>
-      <div class="corpus-slot-list">
-        <div v-for="slot in corpusSlots" :key="slot.key" class="corpus-slot-row">
-          <input type="file" :id="slot.inputId" accept=".json" :multiple="slot.multiple ? true : undefined"
-            style="display:none" @change="onSelectCorpusFiles(slot.key, $event)" />
-          <div class="corpus-slot-info">
-            <span class="corpus-slot-title">{{ slot.title }}</span>
-            <span class="corpus-slot-files">{{ formatCorpusSlotText(getCorpusSlotFiles(slot.key), slot.emptyText)
-              }}</span>
-          </div>
-          <m3e-button variant="tonal" size="small" @click="triggerCorpusPicker(slot.inputId)">选择</m3e-button>
-        </div>
-      </div>
-      <div v-if="CorpusDialogError" class="info-card error" style="padding:10px 12px;font-size:0.85rem;">
-        <m3e-icon name="error"></m3e-icon>
-        <div class="info-text">{{ CorpusDialogError }}</div>
-      </div>
-    </div>
-    <div slot="actions" end>
-      <m3e-button
-        v-if="CustomCorpus || CorpusManifestFile || CorpusBFiles.length || CorpusSFiles.length || CorpusCFiles.length"
-        variant="text" @click="resetToStdCorpus(true)">恢复内置</m3e-button>
-      <m3e-button variant="text" @click="closeCustomCorpusDialog">关闭</m3e-button>
-      <m3e-button variant="filled" @click="applyCustomCorpus">加载并应用</m3e-button>
     </div>
   </m3e-dialog>
 </template>

@@ -20,7 +20,6 @@ import {
   dilutionDistributionOptions
 } from "@/composables/useCipherConfig";
 import {
-  STD_CORPUS_SUMMARY,
   getDilutionTargetRateLabel,
   getStepLabel
 } from "@/utils/cipherHelpers";
@@ -32,8 +31,8 @@ const {
   GeekMode,
   EnableTooltips,
   GeekAdvancedDilution,
-  CustomCorpusSummary,
-  showCustomCorpusDialog,
+  ActiveCorpusSummary,
+  showCorpusLibraryDialog,
   ForcePian,
   ForceLogi,
   ForceNoMark,
@@ -261,18 +260,18 @@ const {
                           控制有效载荷字在段内是均匀铺开还是相对集中于连续区间。
                         </m3e-rich-tooltip>
                       </div>
+                    </div>
 
-                      <div class="corpus-summary-row">
-                        <div class="corpus-summary-text">
-                          <span id="lblCustomCorpus" class="corpus-summary-title">稀释语料库</span>
-                          <span class="corpus-summary-sub">{{ CustomCorpusSummary || STD_CORPUS_SUMMARY }}</span>
-                        </div>
-                        <m3e-button variant="tonal" size="small" @click="showCustomCorpusDialog">选择文件</m3e-button>
-                        <m3e-rich-tooltip v-if="EnableTooltips" for="lblCustomCorpus" hide-delay="200">
-                          <span slot="subhead" style="font-weight: bold;">稀释语料库</span>
-                          默认使用内置 Std 语料库，可导入本地自定义语料库 JSON 文件。
-                        </m3e-rich-tooltip>
+                    <div class="corpus-summary-row">
+                      <div class="corpus-summary-text">
+                        <span id="lblCustomCorpus" class="corpus-summary-title">稀释语料库</span>
+                        <span class="corpus-summary-sub">{{ ActiveCorpusSummary }}</span>
                       </div>
+                      <m3e-button variant="tonal" size="small" @click="showCorpusLibraryDialog">管理</m3e-button>
+                      <m3e-rich-tooltip v-if="EnableTooltips" for="lblCustomCorpus" hide-delay="200">
+                        <span slot="subhead" style="font-weight: bold;">稀释语料库</span>
+                        默认使用内置 Std 语料库，可导入并持久化管理本地 .dilution 单文件语料库。
+                      </m3e-rich-tooltip>
                     </div>
                   </div>
                 </div>

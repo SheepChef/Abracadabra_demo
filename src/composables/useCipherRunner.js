@@ -12,7 +12,6 @@
 import { ref, computed, watch, nextTick } from "vue";
 import { Abracadabra } from "abracadabra-cn";
 import { M3eSnackbar } from "@m3e/web/snackbar";
-import { getStdDilutionCorpus, hasCachedStdDilutionCorpus } from "@/composables/useGeekMode";
 import {
   fileToUint8Array,
   normalizeToUint8Array,
@@ -26,8 +25,53 @@ import {
 } from "@/utils/cipherHelpers";
 
 const SEGMENT_STAT_RENDER_LIMIT = 100;
+const ENCRYPT_SEGMENT_SEPARATOR = "\n——\n";
 const DEFAULT_KEY_WARNING = "正在使用默认密钥，这严重损害了加密安全性。";
 const HEAVY_COMPUTE_INFO = "您正在执行密集计算。此过程可能需要一些时间并伴随页面卡顿或无响应，这是正常的计算过程，请耐心等待。";
+const LEGACY_CIPHER_WARNING = "识别并解密了旧版魔曰密文。对旧版魔曰加密方法的支持已结束，请尽快迁移。";
+const OLD_SIG_JP_RE = /[桜込凪雫実沢]/;
+const OLD_SIG_CN_RE = /[玚俟玊欤瞐珏]/;
+
+function extractLegacyCipherCandidate(inputData, inputMode) {
+  let rawText = "";
+  if (inputMode === "TEXT") {
+    rawText = String(inputData ?? "");
+  } else if (inputMode === "UINT8") {
+    try {
+      rawText = new TextDecoder("utf-8", { fatal: true }).decode(inputData);
+    } catch {
+      return null;
+    }
+  } else {
+    return null;
+  }
+
+  const normalized = rawText.replace(/^\uFEFF/, "").replace(/\r/g, "");
+  if (OLD_SIG_JP_RE.test(normalized) && OLD_SIG_CN_RE.test(normalized)) {
+    return normalized;
+  }
+  return null;
+}
+
+function joinUint8ArraysWithSeparator(items, separator) {
+  if (!items || items.length === 0) return new Uint8Array(0);
+  const chunks = items.map((item) => normalizeToUint8Array(item));
+  if (chunks.length === 1) return chunks[0];
+  const sepBytes = new TextEncoder().encode(separator);
+  let totalLength = sepBytes.byteLength * (chunks.length - 1);
+  for (const chunk of chunks) totalLength += chunk.byteLength;
+  const result = new Uint8Array(totalLength);
+  let offset = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    if (i > 0) {
+      result.set(sepBytes, offset);
+      offset += sepBytes.byteLength;
+    }
+    result.set(chunks[i], offset);
+    offset += chunks[i].byteLength;
+  }
+  return result;
+}
 
 const waitForRender = () => {
   return new Promise((resolve) => {
@@ -37,7 +81,7 @@ const waitForRender = () => {
   });
 };
 
-export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, onAfterEncrypt }) {
+export function useCipherRunner({ config, geek, corpusLibrary, isAndroidApp, onBeforeEncrypt, onAfterEncrypt }) {
   // ── I/O State ───────────────────────────────────────────────────────
   const InputMode = ref("TEXT");
   const OutputMode = ref("TEXT");
@@ -78,6 +122,70 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
   );
 
   let isProcessing = false;
+
+  function isHeavyEncrypt(dataSize) {
+    const isFile = InputMode.value === "UINT8";
+    const usePbkdf2 = config.AdvancedEnc.value && config.UsePBKDF2.value;
+    const useFlex = config.UseFlexible.value;
+    const useDilution = config.UseDilution.value;
+    const dilutionRate = config.DilutionTargetRatePct.value;
+    const hasCachedCorpus = corpusLibrary.hasCachedActiveCorpus();
+    const corpusEntry = corpusLibrary.ActiveCorpusEntry.value;
+    const corpusSentenceCount = corpusEntry?.sentenceCount ?? 0;
+    const corpusByteLength = corpusEntry?.byteLength ?? 0;
+
+    if (useFlex && usePbkdf2) {
+      const minSeg = Math.max(10, Number(config.FlexibleMin.value) || 20);
+      const maxSeg = Math.max(minSeg, Number(config.FlexibleMax.value) || 80);
+      const effectiveBytes = isFile ? dataSize : Math.floor(dataSize * 0.6);
+      const estFlexSegments = Math.ceil(effectiveBytes / ((minSeg + maxSeg) / 2));
+      if (estFlexSegments >= 7) return true;
+    }
+
+    if (useDilution) {
+      if (!hasCachedCorpus && (corpusSentenceCount >= 450000 || corpusByteLength >= 6 * 1024 * 1024)) {
+        return true;
+      }
+      if (isFile) {
+        if (dataSize >= 1536) return true;
+        if (dilutionRate <= 10 && dataSize >= 1024) return true;
+        if (dilutionRate <= 3 && dataSize >= 384) return true;
+      } else {
+        if (dataSize >= 3 * 1024) return true;
+        if (dilutionRate <= 5 && dataSize >= 1536) return true;
+        if (dilutionRate <= 2 && dataSize >= 768) return true;
+      }
+    }
+
+    if (isFile && dataSize >= 64 * 1024) return true;
+    if (!isFile && dataSize >= 160 * 1024) return true;
+
+    return false;
+  }
+
+  function isHeavyDecrypt(dataSize, isBear) {
+    if (isBear) return false;
+
+    const charLen = InputMode.value === "TEXT" ? InputText.value.length : Math.floor(dataSize / 3);
+    const usePbkdf2Hint = config.AdvancedEnc.value && config.UsePBKDF2.value;
+
+    if (usePbkdf2Hint && config.UseFlexible.value && charLen >= 2000) return true;
+    if (charLen >= 250000) return true;
+
+    return false;
+  }
+
+  async function enterHeavyLoading(isHeavy) {
+    if (!isHeavy) return;
+    Loading.value = true;
+    const wasAlreadyHeavyInfo = InfoMessage.value === HEAVY_COMPUTE_INFO;
+    InfoMessage.value = HEAVY_COMPUTE_INFO;
+    await waitForRender();
+    if (!wasAlreadyHeavyInfo) {
+      await new Promise((r) => setTimeout(r, 220));
+    }
+    await waitForRender();
+  }
 
   function buildEncryptStats(detailed, outputMode) {
     const ps = detailed?.PayloadStatistics;
@@ -285,16 +393,11 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
 
   // ── Encrypt Logic ───────────────────────────────────────────────────
   async function ProcessEncNext(options = {}) {
-    if (Loading.value) return;
-    if (isProcessing || Loading.value) return;
+    if (isProcessing) return;
     ErrorMessage.value = "";
     const hasInput = (InputMode.value === "TEXT" && Boolean(InputText.value)) || (InputMode.value === "UINT8" && Boolean(INFILE.value));
     const dataSize = InputMode.value === "UINT8" ? (INFILE.value ? INFILE.value.size : 0) : (InputText.value ? new TextEncoder().encode(InputText.value).length : 0);
-    const willShowHeavyInfo = hasInput && (
-      (dataSize > 10 * 1024) ||
-      (dataSize > 3 * 1024 && config.UseFlexible.value && config.UsePBKDF2.value && config.AdvancedEnc.value) ||
-      (config.UseDilution.value && (dataSize > 1 * 1024 || (dataSize > 0.05 * 1024 && config.DilutionTargetRatePct.value <= 10)))
-    );
+    const isHeavy = hasInput && isHeavyEncrypt(dataSize);
     const keepDefaultKeyWarning =
       (KeyText.value === "" || KeyText.value === "ABRACADABRA") &&
       WarningMessage.value === DEFAULT_KEY_WARNING &&
@@ -302,7 +405,7 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
     if (!keepDefaultKeyWarning) {
       WarningMessage.value = "";
     }
-    if (!(willShowHeavyInfo && InfoMessage.value === HEAVY_COMPUTE_INFO)) {
+    if (!(isHeavy && InfoMessage.value === HEAVY_COMPUTE_INFO)) {
       InfoMessage.value = "";
     }
 
@@ -316,7 +419,7 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
       retry: () => ProcessEncNext({ skipPromo: true })
     })) {
       if (keepDefaultKeyWarning) WarningMessage.value = "";
-      if (willShowHeavyInfo && InfoMessage.value === HEAVY_COMPUTE_INFO) InfoMessage.value = "";
+      if (isHeavy && InfoMessage.value === HEAVY_COMPUTE_INFO) InfoMessage.value = "";
       return;
     }
 
@@ -325,49 +428,24 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
     }
     const key = KeyText.value;
 
-    Loading.value = true;
     isProcessing = true;
-    config.updateInsight("ENC");
-    let isHeavyEnc = false;
-    if (config.UseFlexible.value && config.AdvancedEnc.value && config.UsePBKDF2.value) {
-      isHeavyEnc = dataSize > 5 * 1024;
-    } else if (config.UseDilution.value && (!hasCachedStdDilutionCorpus() || dataSize > 3 * 1024)) {
-      isHeavyEnc = true;
-    } else if (config.UseDilution.value) {
-      isHeavyEnc = dataSize > 5 * 1024 || (dataSize > 2 * 1024 && config.DilutionTargetRatePct.value <= 10);
-    } else {
-      isHeavyEnc = dataSize > 10 * 1024;
-    }
-
-    if (isHeavyEnc) {
-      Loading.value = true;
-      await waitForRender();
-      await waitForRender();
-      if (config.UseFlexible.value && config.AdvancedEnc.value && config.UsePBKDF2.value) {
-        await new Promise((r) => setTimeout(r, 50));
-      }
-    }
-
-    OutputText.value = "";
-    IsMultiSegment.value = false;
-    OutputSegments.value = [];
-    OutputStats.value = null;
-    SegmentStats.value = [];
-    LastOutputMode.value = null;
-    LastActionMode.value = null;
-    LastFileOutput.value = null;
-    LastFileName.value = "";
     try {
+      config.updateInsight("ENC");
+
+      OutputText.value = "";
+      IsMultiSegment.value = false;
+      OutputSegments.value = [];
+      OutputStats.value = null;
+      SegmentStats.value = [];
+      LastOutputMode.value = null;
+      LastActionMode.value = null;
+      LastFileOutput.value = null;
+      LastFileName.value = "";
+
+      await enterHeavyLoading(isHeavy);
+
       const Abra = new Abracadabra(InputMode.value, OutputMode.value);
       const inputData = InputMode.value === "TEXT" ? InputText.value : await fileToUint8Array(INFILE.value);
-
-      if (willShowHeavyInfo) {
-        Loading.value = true;
-        InfoMessage.value = HEAVY_COMPUTE_INFO;
-        await new Promise((r) => setTimeout(r, 300));
-        await waitForRender();
-        await waitForRender();
-      }
 
       if (key === "ABRACADABRA") {
         if (config.AdvancedEnc.value && !isWeakPasswordWarningIgnored()) {
@@ -382,7 +460,7 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
       let dilutionConfigObj;
       if (config.UseDilution.value) {
         const targetRate = Number((config.DilutionTargetRatePct.value / 100).toFixed(2));
-        const activeCorpus = (useAdvDilution && geek.CustomCorpus.value) ? geek.CustomCorpus.value : getStdDilutionCorpus();
+        const activeCorpus = corpusLibrary.getCachedActiveCorpus() ?? (await corpusLibrary.ensureActiveCorpusLoaded());
         dilutionConfigObj = new Abracadabra.DilutionConfig(
           true,
           targetRate,
@@ -392,7 +470,7 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
           useAdvDilution ? config.DilutionPayloadDistribution.value : "UNIFORM",
           activeCorpus,
           config.DilutionPoemAutoLineBreak.value,
-          useAdvDilution ? config.DilutionStyleRandomIndex.value : 50
+          useAdvDilution ? config.DilutionStyleRandomIndex.value : 90
         );
       }
 
@@ -436,7 +514,7 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
           const segments = detailed.Items.map((item) => String(item.Data ?? ""));
           IsMultiSegment.value = true;
           OutputSegments.value = segments;
-          OutputText.value = segments.join("\n\n");
+          OutputText.value = segments.join(ENCRYPT_SEGMENT_SEPARATOR);
           SegmentStats.value = buildEncryptSegmentStats(detailed.Items);
         } else {
           IsMultiSegment.value = false;
@@ -446,8 +524,8 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
         }
       } else {
         const raw = isFlexibleOutput
-          ? detailed.Items.map((item) => item.Data)
-          : (detailed.Items[0]?.Data ?? new Uint8Array(0));
+          ? joinUint8ArraysWithSeparator(detailed.Items.map((item) => item.Data), ENCRYPT_SEGMENT_SEPARATOR)
+          : normalizeToUint8Array(detailed.Items[0]?.Data ?? new Uint8Array(0));
         const ts = new Date().toISOString().replace(/T/, "_").replace(/[:.]/g, "-").slice(0, 19);
         const fn = FILENAME.value ? `enc_${ts}_${FILENAME.value}.txt` : `Abracadabra_Enc_${ts}.txt`;
         LastFileOutput.value = raw;
@@ -472,6 +550,9 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
         ErrorMessage.value = errStr;
       }
     } finally {
+      if (InfoMessage.value === HEAVY_COMPUTE_INFO) {
+        InfoMessage.value = "";
+      }
       isProcessing = false;
       Loading.value = false;
     }
@@ -479,14 +560,14 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
 
   // ── Decrypt Logic ───────────────────────────────────────────────────
   async function ProcessDecNext() {
-    if (Loading.value) return;
-    if (isProcessing || Loading.value) return;
+    if (isProcessing) return;
     ErrorMessage.value = "";
     WarningMessage.value = "";
     const hasInput = (InputMode.value === "TEXT" && Boolean(InputText.value)) || (InputMode.value === "UINT8" && Boolean(INFILE.value));
     const dataSize = InputMode.value === "UINT8" ? (INFILE.value ? INFILE.value.size : 0) : (InputText.value ? new TextEncoder().encode(InputText.value).length : 0);
-    const willShowHeavyInfo = hasInput && dataSize > 3 * 1024 && !(InputMode.value === "TEXT" && InputText.value.startsWith("呋"));
-    if (!(willShowHeavyInfo && InfoMessage.value === HEAVY_COMPUTE_INFO)) {
+    const isBear = InputMode.value === "TEXT" && InputText.value.startsWith("呋");
+    const isHeavy = hasInput && isHeavyDecrypt(dataSize, isBear);
+    if (!(isHeavy && InfoMessage.value === HEAVY_COMPUTE_INFO)) {
       InfoMessage.value = "";
     }
 
@@ -498,30 +579,25 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
     if (InputMode.value === "TEXT" && !InputText.value) { ErrorMessage.value = "请输入你要解密的文本内容。"; return; }
     if (InputMode.value === "UINT8" && !INFILE.value) { ErrorMessage.value = "请选择需要解密的文件。"; return; }
 
-    Loading.value = true;
     isProcessing = true;
-    config.updateInsight("DEC");
-    const isHeavyDec = dataSize > 10 * 1024;
-
-    if (isHeavyDec) {
-      Loading.value = true;
-      await waitForRender();
-      await waitForRender();
-    }
-
-    OutputText.value = "";
-    IsMultiSegment.value = false;
-    OutputSegments.value = [];
-    OutputStats.value = null;
-    SegmentStats.value = [];
-    LastOutputMode.value = null;
-    LastActionMode.value = null;
-    LastFileOutput.value = null;
-    LastFileName.value = "";
     try {
+      config.updateInsight("DEC");
+
+      OutputText.value = "";
+      IsMultiSegment.value = false;
+      OutputSegments.value = [];
+      OutputStats.value = null;
+      SegmentStats.value = [];
+      LastOutputMode.value = null;
+      LastActionMode.value = null;
+      LastFileOutput.value = null;
+      LastFileName.value = "";
+
+      await enterHeavyLoading(isHeavy);
+
       const Abra = new Abracadabra(InputMode.value, OutputMode.value);
 
-      if (InputMode.value === "TEXT" && InputText.value.startsWith("呋")) {
+      if (isBear) {
         try {
           Abra.BearDecode(InputText.value);
           const detailed = Abra.Output({ Detailed: true });
@@ -546,35 +622,34 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
 
       const inputData = InputMode.value === "TEXT" ? InputText.value : await fileToUint8Array(INFILE.value);
 
-      if (dataSize > 3 * 1024) {
-        Loading.value = true;
-        InfoMessage.value = HEAVY_COMPUTE_INFO;
-        await new Promise((r) => setTimeout(r, 500));
-        await waitForRender();
-        await waitForRender();
-      }
-
       const configAdv = config.AdvancedEnc.value ? {
         TOTPBaseKey: config.UseTOTP.value ? (config.TOTPBasekeyVal.value || key) : undefined,
         TOTPEpoch: config.UseTOTP.value ? (config.TOTPEpochVal.value === "" ? Date.now() : Number(config.TOTPEpochVal.value)) : Date.now()
       } : undefined;
 
-      let decryptSuccess = false;
+      let detailed = null;
       try {
         Abra.WenyanInput(inputData, "DECRYPT", key, null, configAdv);
-        decryptSuccess = true;
+        detailed = Abra.Output({ Detailed: true });
       } catch (err) {
-        try {
-          Abra.OldInput(inputData, "DECRYPT", key);
-          WarningMessage.value = "识别并解密了旧版魔曰密文。对旧版魔曰加密方法的支持已结束，请尽快迁移。";
-          decryptSuccess = true;
-        } catch {
+        const legacyCandidate = extractLegacyCipherCandidate(inputData, InputMode.value);
+        if (legacyCandidate !== null) {
+          try {
+            const oldAbra = new Abracadabra("TEXT", OutputMode.value);
+            oldAbra.OldInput(legacyCandidate, "DECRYPT", key);
+            const candidateDetailed = oldAbra.Output({ Detailed: true });
+            if (candidateDetailed.Operation === "DECRYPT" && candidateDetailed.Format === "OLD") {
+              detailed = candidateDetailed;
+              WarningMessage.value = LEGACY_CIPHER_WARNING;
+            }
+          } catch { /* ignore and surface WenyanInput error below */ }
+        }
+        if (!detailed) {
           throw new Error("解密失败，密文损坏或密码错误：" + err.toString());
         }
       }
 
-      if (decryptSuccess) {
-        const detailed = Abra.Output({ Detailed: true });
+      if (detailed) {
         const failedIssues = detailed.Items.flatMap((item) => item.Issues || []);
         if (failedIssues.length > 0) {
           const failedNums = [...new Set(failedIssues.map((issue) => issue.SerialNumber))].join(", ");
@@ -655,6 +730,9 @@ export function useCipherRunner({ config, geek, isAndroidApp, onBeforeEncrypt, o
     } catch (err) {
       ErrorMessage.value = err.toString();
     } finally {
+      if (InfoMessage.value === HEAVY_COMPUTE_INFO) {
+        InfoMessage.value = "";
+      }
       isProcessing = false;
       Loading.value = false;
     }

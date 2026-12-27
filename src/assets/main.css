@@ -2,6 +2,10 @@
   font-family: "SamsungSans";
   src: url("../font/SamsungSans-Regular.ttf");
 }
+:root {
+  color-scheme: dark;
+  color-scheme: only dark;
+}
 html,
 body {
   min-height: 100vh;
@@ -9,7 +13,7 @@ body {
   margin: 0;
   padding: 0;
   font-family: "Roboto", "SamsungSans", "sans-serif";
-  background-color: var(--md-sys-color-background);
+  background-color: var(--md-sys-color-background, #111318);
   color: var(--md-sys-color-on-background);
   transition: background-color 0.3s ease, color 0.3s ease;
 }
